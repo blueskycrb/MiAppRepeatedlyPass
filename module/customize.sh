@@ -28,7 +28,8 @@ fi
 # The private namespace has exited, so no mount can remain on these empty dirs.
 rmdir "$MODPATH/.native-prepare/system_ext" "$MODPATH/.native-prepare" || miapp_abort "无法清理临时目录。"
 miapp_print "- 系统原始库已提取；后续开机自动检查 OTA 变化。"
-miapp_print "- 模块额外增加系统分身数量,使系统最多支持3个分身(系统自带一个+模块提供两个位置)。"
+miapp_print "- 非官方可调分身实验版；默认3，可在应用双开详情页设置1–100（不含原版）。"
+miapp_print "- 尚未完成K100PM实机验证；请先备份分身数据。临时Root还需确认模块系统库挂载可用。"
 miapp_print "- 模块开源地址: https://github.com/isxlan0/MiAppRepeatedlyPass"
 if [ -f "$DATA_DIR/registry.properties" ]; then
   grep -q '^alias\.' "$DATA_DIR/registry.properties" && miapp_abort "请先使用旧版 remove-all 清理包别名实例。"

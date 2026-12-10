@@ -111,13 +111,15 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
         HookCallback quota=new HookCallback(){
             @Override protected void afterHookedMethod(Param m)throws Throwable{
                 if(CloneRegistry.TYPE.equals(Reflect.call(m.thisObject,"getName"))){
-                    // Existing legacy spaces remain usable without consuming the three new slots.
-                    int legacy=0;Properties p=CloneRegistry.read();
-                    for(int id=CloneRegistry.MIN;id<997;id++)if(CloneRegistry.extra(id,p)){
+                    // A smaller creation limit never invalidates existing owned profiles.
+                    Properties p=CloneRegistry.read();int limit=CloneSlots.limit(p);
+                    ArrayList<Integer> owned=new ArrayList<>();
+                    for(int id=CloneRegistry.MIN;id<=CloneRegistry.MAX;id++)if(CloneRegistry.extra(id,p)&&!CloneSlots.allowed(id,limit)){
                         Object u=Reflect.call(HookReflect.getStaticObjectField(ums,"sInstance"),"getUserInfo",id);
-                        if(u!=null&&CloneRegistry.TYPE.equals(u.getClass().getField("userType").get(u))&&Integer.valueOf(0).equals(u.getClass().getField("profileGroupId").get(u)))legacy++;
+                        if(u!=null&&CloneRegistry.TYPE.equals(u.getClass().getField("userType").get(u))&&Integer.valueOf(0).equals(u.getClass().getField("profileGroupId").get(u))&&u.getClass().getField("serialNumber").get(u).toString().equals(p.getProperty("space."+id)))owned.add(id);
                     }
-                    m.setResult(CloneRegistry.LIMIT+legacy);
+                    int[] ids=new int[owned.size()];for(int i=0;i<ids.length;i++)ids[i]=owned.get(i);
+                    m.setResult(CloneSlots.quota(limit,ids));
                 }
             }
         };
@@ -133,7 +135,7 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
                 if(target<0)return;
                 try{
                     int id=target;Properties registry=CloneRegistry.read();
-                    if(!CloneSlots.allowed(id))throw new SecurityException("Only 998 and 997 may be created by this module");
+                    if(!CloneSlots.allowed(id,CloneSlots.limit(registry)))throw new SecurityException("Target exceeds configured clone limit");
                     if(!registry.containsKey("pending."+id)||!CloneRegistry.extra(id,registry))throw new SecurityException("No protected creation request for "+id);
                         Object existing=Reflect.call(m.thisObject,"getUserInfo",id);
                         if(existing!=null)throw new IllegalStateException("Requested ID already exists: "+id);

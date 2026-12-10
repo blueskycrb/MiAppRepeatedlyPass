@@ -76,7 +76,7 @@ final class ProfileBackend {
                 try{
                     data.enforceInterface(ProfileRpc.TOKEN);
                     String op=data.readString(),pkg=data.readString();int id=data.readInt();data.enforceNoDataAvail();
-                    boolean readonly="spaces".equals(op);
+                    boolean readonly="spaces".equals(op)||"config".equals(op);
                     boolean notificationPolicy=NotificationPolicyAccess.operation(op);
                     if(notificationPolicy){
                         if(!settings(Binder.getCallingUid(),Binder.getCallingPid()))throw new SecurityException("Only owner Settings may manage clone notification policy");
@@ -92,6 +92,8 @@ final class ProfileBackend {
                             verify(id,CloneRegistry.read());
                             if(!installed(pkg,id))throw new IllegalArgumentException("Missing clone application");
                             NotificationPolicyAccess.execute(op,pkg,id,result);
+                        }else if("config".equals(op)){
+                            result.putInt("limit",CloneSlots.limit(CloneRegistry.read()));
                         }else if(readonly){
                             result.putIntArray("ids",spaces(CloneRegistry.read()));
                             result.putString("version",BuildConfig.VERSION_NAME);
@@ -110,15 +112,19 @@ final class ProfileBackend {
         }).isEmpty())throw new IllegalStateException("XSpace system endpoint missing");
     }
     static void execute(String op,String pkg,int id,Properties p,Bundle out)throws Exception{
+        if("set-limit".equals(op)){
+            CloneSlots.setLimit(p,id);CloneRegistry.write(p);
+            out.putInt("limit",CloneSlots.limit(p));return;
+        }
         if("reset-plan".equals(op)){out.putIntArray("ids",ProfileReset.plan(p));return;}
         if("reset".equals(op)){ProfileReset.remove(p);out.putBoolean("complete",true);return;}
         if(pkg==null||!Registry.PACKAGE.matcher(pkg).matches())throw new IllegalArgumentException("Invalid package");
-        if("instances".equals(op)){out.putIntArray("ids",instances(pkg,p));return;}
+        if("instances".equals(op)){out.putIntArray("ids",instances(pkg,p));out.putInt("limit",CloneSlots.limit(p));return;}
         if("add".equals(op)){
             if(!installed(pkg,0))throw new IllegalStateException("Original application missing");
             ApplicationInfo original=(ApplicationInfo)Reflect.call(pm,"getApplicationInfo",pkg,0L,0);
             if((original.flags&ApplicationInfo.FLAG_SYSTEM)!=0)throw new SecurityException("System applications cannot be cloned here");
-            id=CloneSlots.next(instances(pkg,p));
+            id=CloneSlots.next(instances(pkg,p),CloneSlots.limit(p));
             if(id==CloneSlots.STOCK){out.putBoolean("stock",true);out.putInt("user",id);return;}
             android.util.SparseBooleanArray removing=(android.util.SparseBooleanArray)HookReflect.getObjectField(ums,"mRemovingUserIds");
             if(removing.get(id))throw new IllegalStateException("这个分身空间刚被删除，需要重启后才能重新创建。");

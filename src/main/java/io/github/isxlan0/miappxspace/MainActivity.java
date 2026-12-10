@@ -118,7 +118,7 @@ public final class MainActivity extends Activity {
         text(project, "版本 " + BuildConfig.VERSION_NAME + "（" + BuildConfig.VERSION_CODE + "）\n作者 Xiao Lan / isxlan0\n模块 ID miapp_xspace\n包名 " + getPackageName(), 14, muted, false);
         text(project, "模块开源地址：\n" + AppInfo.SOURCE, 14, accent, false).setTextIsSelectable(true);
         link(project, "在 GitHub 查看源码", AppInfo.SOURCE);
-        link(project, "反馈问题", AppInfo.SOURCE + "/issues");
+        link(project, "反馈实验版问题", "https://github.com/blueskycrb/MiAppRepeatedlyPass/issues");
         LinearLayout credits = card("致谢");
         text(credits, "感谢以下项目提供的接口、运行框架与实现参考。", 14, muted, false);
         for (String[] credit : AppInfo.CREDITS) {
@@ -128,7 +128,7 @@ public final class MainActivity extends Activity {
         LinearLayout uninstall = card("卸载说明"); text(uninstall, AppInfo.UNINSTALL, 14, ink, false);
         LinearLayout disclaimer = card("免责声明"); text(disclaimer, AppInfo.DISCLAIMER, 14, muted, false);
         text(disclaimer, "本项目原创代码使用 MIT License；依赖项目与系统组件遵循各自许可证。", 14, muted, false);
-        link(disclaimer, "查看项目许可证", AppInfo.SOURCE + "/blob/main/LICENSE");
+        link(disclaimer, "查看原项目许可证", "https://github.com/isxlan0/MiAppRepeatedlyPass/blob/main/LICENSE");
         text(content, "MiApp XSpace · 开源项目", 12, muted, false).setGravity(Gravity.CENTER);
     }
 }

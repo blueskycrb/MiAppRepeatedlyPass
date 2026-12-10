@@ -69,7 +69,10 @@ final class NativePages {
         Reflect.call(category,"setOrder",10);JavaBindings.call("pref.add",screen,category);
         HookReflect.setAdditionalInstanceField(fragment,"miapp.page",category);
         if(selected<0){
-            Object note=pref(c,"miuix.preference.PreferenceCategory","miapp.limit","最多创建 3 个分身(系统提供1个+模块额外提供2个)");Reflect.call(note,"setOrder",11);JavaBindings.call("pref.add",screen,note);
+            Object limit=pref(c,"miuix.preference.TextPreference","miapp.limit","全局分身上限（不含原版）");
+            Reflect.call(limit,"setOrder",9);JavaBindings.call("pref.add",screen,limit);
+            HookReflect.setAdditionalInstanceField(fragment,"miapp.limit",limit);
+            listener(limit,"setOnPreferenceClickListener",value->{editLimit(fragment);return true;});
             Object defaults=pref(c,"miuix.preference.DropDownPreference","miapp.default","默认打开应用");
             JavaBindings.call("pref.add",personal,defaults);HookReflect.setAdditionalInstanceField(fragment,"miapp.default",defaults);
             // Preserve WeChat/QQ's native payment/login/share rows; unknown apps use a general default row.
@@ -80,6 +83,27 @@ final class NativePages {
             if(!pkg.equals("com.tencent.mm"))Reflect.call(JavaBindings.get("detail.g",fragment),"setVisible",false);
         }
         refresh(fragment);
+    }
+    static void editLimit(Object fragment)throws Exception{
+        Context c=(Context)Reflect.call(fragment,"getContext");
+        int current=ProfileRpc.call("config",null,-1).getInt("limit",CloneSlots.DEFAULT_LIMIT);
+        android.widget.EditText input=new android.widget.EditText(c);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);input.setSingleLine(true);
+        input.setText(Integer.toString(current));input.selectAll();
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(c)
+            .setTitle("全局分身上限")
+            .setMessage("每个应用可创建 1–"+CloneSlots.CAPACITY+" 个分身（含系统双开，不含原版）。默认 3；建议先少量增加。\n\n仅修改创建上限，不会自动创建或删除分身；已有数据和编号保留。大量分身会增加存储、内存和耗电，地址容量不代表设备可稳定运行的数量。")
+            .setView(input).setNegativeButton("取消",null).setPositiveButton("保存",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            final int limit;
+            try{limit=CloneSlots.validateLimit(Integer.parseInt(input.getText().toString().trim()));}
+            catch(IllegalArgumentException invalid){input.setError("请输入 1–"+CloneSlots.CAPACITY+" 的整数");return;}
+            dialog.dismiss();
+            SecurityUi.async(c,"正在保存分身上限…",()->ProfileRpc.call("set-limit",null,limit),()->{
+                try{refresh(fragment);}catch(Exception error){SecurityUi.message(c,error);}
+            });
+        }));
+        dialog.show();
     }
     static void dropdown(Object fragment,Object row,String resolverKey,int[] ids,CharSequence label)throws Exception{
         Context c=(Context)Reflect.call(fragment,"getContext");Activity activity=(Activity)Reflect.call(fragment,"getActivity");String pkg=activity.getIntent().getStringExtra("package_name");
@@ -109,7 +133,8 @@ final class NativePages {
         Context c=(Context)Reflect.call(fragment,"getContext");Activity activity=(Activity)Reflect.call(fragment,"getActivity");
         if(activity==null||!SecurityUi.valid(c))return;
         String pkg=activity.getIntent().getStringExtra("package_name");int selected=activity.getIntent().getIntExtra(USER,-1);
-        int[] ids=ProfileRpc.call("instances",pkg,-1).getIntArray("ids");
+        Bundle instances=ProfileRpc.call("instances",pkg,-1);int[] ids=instances.getIntArray("ids");
+        int limit=instances.getInt("limit",CloneSlots.DEFAULT_LIMIT);
         CharSequence label=c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(pkg,0));
         Object category=HookReflect.getAdditionalInstanceField(fragment,"miapp.page");JavaBindings.call("pref.clear",category);
         if(selected>=0){
@@ -123,9 +148,15 @@ final class NativePages {
                 },activity::finish);return true;});return true;
             });return;
         }
-        int next=-1;try{next=CloneSlots.next(ids);}catch(IllegalStateException ignored){}
-        for(int id:CloneSlots.USERS){
+        Object limitRow=HookReflect.getAdditionalInstanceField(fragment,"miapp.limit");
+        if(limitRow!=null){
+            JavaBindings.call("text.value",limitRow,Integer.toString(limit));
+            Reflect.call(limitRow,"setSummary","对所有应用生效；调低不会删除已有分身。列表显示已创建分身和下一个可创建位置。");
+        }
+        int next=-1;try{next=CloneSlots.next(ids,limit);}catch(IllegalStateException ignored){}
+        for(int id:CloneSlots.users(limit)){
             boolean exists=CloneSlots.contains(ids,id);
+            if(!exists&&id!=next)continue;
             Object row=pref(c,"miuix.preference.TextPreference","miapp.user."+id,CloneSlots.label(label,id));
             android.graphics.drawable.Drawable icon=c.getPackageManager().getApplicationIcon(pkg);
             int size=c.getResources().getDimensionPixelSize(JavaBindings.resource("dimen/xspace_resolve_app_icon_size"));
@@ -144,10 +175,10 @@ final class NativePages {
                 return true;
             });
         }
-        // Existing legacy data remains reachable for explicit cleanup, with its real fixed identity.
-        for(int id:ids)if(id!=0&&!CloneSlots.allowed(id)){
+        // Lowering the limit must not hide existing data or change its identity.
+        for(int id:ids)if(id!=0&&!CloneSlots.allowed(id,limit)){
             Object row=pref(c,"miuix.preference.TextPreference","miapp.legacy."+id,CloneSlots.label(label,id));
-            Reflect.call(row,"setSummary","旧版本分身，可进入清理");JavaBindings.call("pref.add",category,row);listener(row,"setOnPreferenceClickListener",value->{open(c,pkg,id);return true;});
+            Reflect.call(row,"setSummary","超出当前创建上限，数据保留，可正常管理");JavaBindings.call("pref.add",category,row);listener(row,"setOnPreferenceClickListener",value->{open(c,pkg,id);return true;});
         }
         Object personal=Reflect.call(fragment,"findPreference","xspace_setting");Reflect.call(personal,"setEnabled",ids.length>1);
         Object defaults=HookReflect.getAdditionalInstanceField(fragment,"miapp.default");dropdown(fragment,defaults,"*",ids,label);
